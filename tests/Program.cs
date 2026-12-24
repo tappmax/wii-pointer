@@ -45,6 +45,11 @@ Report();
 Report(Button.Home);
 Report(Button.Home);
 Check(fake.Events.FindAll(e => e.Item1 == Action.PlayPause).Count == 1, "media fires on edges");
+Report(Button.Two);
+Report(Button.Two);
+Report();
+Report(Button.Two);
+Check(fake.Events.FindAll(e => e.Item1 == Action.Magnifier).Count == 2, "2 toggles magnifier once per press");
 Report(Button.Up);
 for (int i = 0; i < 60; i++) Report(Button.Up);
 Check(fake.Events.FindAll(e => e.Item1 == Action.ScrollUp).Count >= 3, "held scroll repeats");
@@ -92,6 +97,14 @@ Check(command.AsSpan(0,7).SequenceEqual(new byte[] {0x16,4,0xa6,0,0xfe,1,4}), "M
 string path = Path.Combine(Path.GetTempPath(), "WiiPointer.Tests", Guid.NewGuid().ToString("N") + ".json");
 try
 {
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, """{"Bindings":{"256":10,"2048":1}}""");
+    var upgraded = Settings.Load(path);
+    Check(upgraded.Bindings[Button.Two] == Action.Magnifier && upgraded.Bindings[Button.A] == Action.LeftClick,
+        "legacy 2 binding upgrades without changing other bindings");
+    upgraded.Bindings[Button.Two] = Action.Fullscreen;
+    upgraded.Save(path);
+    Check(Settings.Load(path).Bindings[Button.Two] == Action.Fullscreen, "explicit F11 mapping survives reload");
     settings.Bindings[Button.B] = Action.Fullscreen;
     settings.Enabled = false;
     settings.Save(path);

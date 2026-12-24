@@ -7,7 +7,7 @@ namespace WiiPointer;
 
 [Flags]
 public enum Button { Left=1, Right=2, Down=4, Up=8, Plus=16, Two=256, One=512, B=1024, A=2048, Minus=4096, Home=32768 }
-public enum Action { None, LeftClick, RightClick, ScrollUp, ScrollDown, Previous, Next, VolumeUp, VolumeDown, PlayPause, Fullscreen }
+public enum Action { None, LeftClick, RightClick, ScrollUp, ScrollDown, Previous, Next, VolumeUp, VolumeDown, PlayPause, Fullscreen, Magnifier }
 public enum Activation { Hold, Toggle, Always }
 public sealed record Settings
 {
@@ -20,13 +20,14 @@ public sealed record Settings
     public bool Reconnect { get; set; } = true;
     public Activation Mode { get; set; }
     public Button Clutch { get; set; } = Button.B;
+    public int BindingDefaultsVersion { get; set; }
     public Dictionary<Button, Action> Bindings { get; set; } = new()
     {
         [Button.A]=Action.LeftClick, [Button.One]=Action.RightClick,
         [Button.Up]=Action.ScrollUp, [Button.Down]=Action.ScrollDown,
         [Button.Left]=Action.Previous, [Button.Right]=Action.Next,
         [Button.Plus]=Action.VolumeUp, [Button.Minus]=Action.VolumeDown,
-        [Button.Home]=Action.PlayPause, [Button.Two]=Action.Fullscreen
+        [Button.Home]=Action.PlayPause, [Button.Two]=Action.Magnifier
     };
 
     public static Settings Load(string path)
@@ -35,6 +36,8 @@ public sealed record Settings
         var value = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new();
         if (value.Bindings is null || !Enum.IsDefined(value.Mode) || !Enum.IsDefined(value.Clutch))
             throw new JsonException("Invalid settings.");
+        if (value.BindingDefaultsVersion == 0 && value.Bindings.GetValueOrDefault(Button.Two) == Action.Fullscreen)
+            value.Bindings[Button.Two] = Action.Magnifier;
         value.Sensitivity = Math.Clamp(value.Sensitivity, 1, 60);
         value.Smoothing = Math.Clamp(value.Smoothing, 0, 120);
         value.DeadZone = Math.Clamp(value.DeadZone, 0, 8);
@@ -43,6 +46,7 @@ public sealed record Settings
 
     public void Save(string path)
     {
+        BindingDefaultsVersion = 1;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(this));
         File.Move(path + ".tmp", path, true);

@@ -18,7 +18,9 @@ namespace WiiPointer;
 internal sealed class Program : Application
 {
     private readonly string _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WiiPointer");
-    private readonly Pointer _pointer = new(new WindowsInput());
+    private readonly Pointer _pointer;
+    private readonly CursorLens _lens = new();
+    private string _lensError = "";
     private readonly object _gate = new();
     private Settings _settings = new();
     private CancellationTokenSource? _connection;
@@ -33,6 +35,19 @@ internal sealed class Program : Application
     private bool _building;
     private bool _canRetry = true;
     private System.Windows.Threading.DispatcherTimer _refresh = null!;
+
+    public Program()
+    {
+        _lens.Failed += ReportLensError;
+        _pointer = new(new WindowsInput(() => Dispatcher.BeginInvoke(() =>
+        {
+            lock (_gate)
+            {
+                if (_quitting || !_connectionReady || !_settings.Enabled || _pointer!.Calibrating) return;
+                ToggleLens();
+            }
+        })));
+    }
 
     [STAThread]
     private static void Main(string[] args)
@@ -63,6 +78,8 @@ internal sealed class Program : Application
         menu.Items.Add("Pause or resume input", null, (_, _) => Save(() => _settings.Enabled = !_settings.Enabled, true));
         menu.Items.Add("Connect or reconnect", null, (_, _) => Connect());
         menu.Items.Add("Calibrate", null, (_, _) => Calibrate());
+        menu.Items.Add("Toggle magnifier", null, (_, _) => ToggleLens());
+        menu.Items.Add("Close magnifier", null, (_, _) => _lens.Dispose());
         menu.Items.Add("Exit", null, (_, _) => Quit());
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowSettings();
@@ -148,6 +165,7 @@ internal sealed class Program : Application
         panel.Children.Add(_headline);
         Command("Connect or reconnect", Connect);
         Command("Calibrate gyroscope", Calibrate);
+        Command("Preview magnifier", ToggleLens);
         Toggle("Enable controller input", _settings.Enabled, on => Save(() => _settings.Enabled = on, true));
         Toggle("Reconnect automatically", _settings.Reconnect, on => Save(() => _settings.Reconnect = on));
         Toggle("Start with Windows", GetStartup(), SetStartup);
@@ -289,7 +307,7 @@ internal sealed class Program : Application
         {
             if (_connectionReady)
             {
-                try { _pointer.StartCalibration(); }
+                try { _lens.Dispose(); _pointer.StartCalibration(); }
                 catch (Win32Exception ex) { Log(ex.Message); }
             }
             else _detail = "Connect a remote before calibrating.";
@@ -305,7 +323,7 @@ internal sealed class Program : Application
             _headline.Text = state + (_model == "" ? "" : $" · {_model}") +
                 (_battery is int percent ? $" · {percent}% estimated battery" : "") +
                 $"\n{_pointer.CalibrationState}" + (_settings.Enabled ? "" : " · Input paused");
-            _diagnostics.Text = _detail;
+            _diagnostics.Text = _lensError == "" ? _detail : _lensError + "\n" + _detail;
             _tray.Text = "WiiPointer · " + (_settings.Enabled ? state : "Input paused");
             _tray.ContextMenuStrip!.Items[1].Text = state;
         }
@@ -313,14 +331,35 @@ internal sealed class Program : Application
 
     private void Cleanup()
     {
+        CloseLens();
         try { _pointer.Reset(); }
         catch (Win32Exception ex) { Log(ex.Message); }
     }
 
     private void DisconnectPointer()
     {
+        CloseLens();
         try { _pointer.Disconnect(); }
         catch (Win32Exception ex) { Log(ex.Message); }
+    }
+
+    private void CloseLens()
+    {
+        if (Dispatcher.CheckAccess()) _lens.Dispose();
+        else Dispatcher.BeginInvoke(_lens.Dispose);
+    }
+
+    private void ToggleLens()
+    {
+        _lensError = "";
+        try { _lens.Toggle(); }
+        catch (Win32Exception ex) { ReportLensError(ex.Message); }
+    }
+
+    private void ReportLensError(string message)
+    {
+        _lensError = "Magnifier: " + message;
+        Log(_lensError);
     }
 
     private void Log(string message)

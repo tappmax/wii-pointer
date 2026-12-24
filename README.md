@@ -21,7 +21,12 @@ An original Wii Remote with external MotionPlus is an experimental secondary tar
 | Left / Right | Previous / next track |
 | + / − | Volume up / down |
 | Home | Play / pause |
-| 2 | F11 in the focused application |
+| 2 | Toggle a 2× magnifier beside the cursor |
+
+Point at a section of the screen and press **2** to enlarge it. The lens follows
+the cursor without taking keyboard focus. Press **2** again or choose **Close
+magnifier** from the tray menu to dismiss it. F11 is still available as the
+**Fullscreen** binding. The old default for **2** upgrades automatically.
 
 Settings apply immediately. Choose Hold, Toggle, or Always, reassign the activation button, and edit the button bindings. The activation button is reserved in Hold and Toggle modes. Wheel and desktop actions go to Windows using standard input events. Browser fullscreen depends on focus. Media key handling depends on the receiving application and Windows media session. Elevated apps, the lock screen, and secure prompts can reject input.
 

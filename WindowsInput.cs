@@ -4,11 +4,16 @@ using System.Runtime.InteropServices;
 
 namespace WiiPointer;
 
-internal sealed class WindowsInput : IDesktop
+internal sealed class WindowsInput(System.Action toggleMagnifier) : IDesktop
 {
     public void Move(int x, int y) => Send(new Input { Data = new Data { Mouse = new Mouse { X=x, Y=y, Flags=1 } } });
     public void Act(Action action, bool down)
     {
+        if (action == Action.Magnifier)
+        {
+            if (down) toggleMagnifier();
+            return;
+        }
         uint flag = action switch
         {
             Action.LeftClick => down ? 2u : 4u,
