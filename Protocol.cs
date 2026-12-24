@@ -22,7 +22,7 @@ public static class Protocol
         double yaw = Rate(g[0], g[3], (g[3] & 2) != 0);
         double roll = Rate(g[1], g[4], (g[4] & 2) != 0);
         double pitch = Rate(g[2], g[5], (g[3] & 1) != 0);
-        sample = new(buttons, yaw, -pitch, roll);
+        sample = new(buttons, -yaw, pitch, roll);
         return true;
     }
 

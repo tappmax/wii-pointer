@@ -63,26 +63,30 @@ public sealed class Pointer(IDesktop desktop)
     private double _x, _y, _carryX, _carryY;
     private readonly HashSet<Action> _held = new();
     private readonly Dictionary<Action, double> _repeat = new();
-    private int _calibration;
-    private double _sumYaw, _sumPitch, _sumRoll, _calibrationSeconds;
-    private Sample _first, _bias;
+    private const double CalibrationTimeLimit = 8.0;
+    private const double StableSecondsRequired = 1.0;
+    private const double MaxStationarySpread = 6.0;
+    private int _stableSamples;
+    private double _sumYaw, _sumPitch, _sumRoll, _stableSeconds, _calibrationElapsed;
+    private Sample _minimum, _maximum, _bias;
     public Sample Bias => _bias;
     public (double X, double Y) Filtered => (_x, _y);
     public int SuppressedReports { get; private set; }
     public string CalibrationState { get; private set; } = "Not calibrated";
-    public bool Calibrating => _calibration > 0;
+    public bool Calibrating { get; private set; }
 
     public void StartCalibration()
     {
         Reset();
-        _calibration = 1;
-        _sumYaw = _sumPitch = _sumRoll = _calibrationSeconds = 0;
-        CalibrationState = "Keep the remote still.";
+        Calibrating = true;
+        _calibrationElapsed = 0;
+        ClearCalibrationWindow();
+        CalibrationState = "Set the remote down and keep it still.";
     }
 
     public void Disconnect()
     {
-        _calibration = 0;
+        Calibrating = false;
         _bias = default;
         CalibrationState = "Not calibrated";
         Reset();
@@ -104,6 +108,47 @@ public sealed class Pointer(IDesktop desktop)
 
     private void ClearMotion() => _x = _y = _carryX = _carryY = 0;
 
+    private void ClearCalibrationWindow()
+    {
+        _stableSamples = 0;
+        _sumYaw = _sumPitch = _sumRoll = _stableSeconds = 0;
+    }
+
+    private void CalibrateSample(Sample sample, double dt)
+    {
+        _calibrationElapsed += dt;
+        if (_calibrationElapsed >= CalibrationTimeLimit)
+        {
+            Calibrating = false;
+            CalibrationState = "Could not find a steady reading. Set the remote down and retry.";
+            return;
+        }
+
+        if (_stableSamples == 0) _minimum = _maximum = sample;
+        _minimum = new(0, Math.Min(_minimum.Yaw, sample.Yaw), Math.Min(_minimum.Pitch, sample.Pitch), Math.Min(_minimum.Roll, sample.Roll));
+        _maximum = new(0, Math.Max(_maximum.Yaw, sample.Yaw), Math.Max(_maximum.Pitch, sample.Pitch), Math.Max(_maximum.Roll, sample.Roll));
+        if (_maximum.Yaw - _minimum.Yaw > MaxStationarySpread ||
+            _maximum.Pitch - _minimum.Pitch > MaxStationarySpread ||
+            _maximum.Roll - _minimum.Roll > MaxStationarySpread)
+        {
+            ClearCalibrationWindow();
+            CalibrationState = "Waiting for the remote to settle.";
+            return;
+        }
+
+        // A slow stationary axis can have a large constant offset from nominal neutral.
+        _sumYaw += sample.Yaw;
+        _sumPitch += sample.Pitch;
+        _sumRoll += sample.Roll;
+        _stableSamples++;
+        _stableSeconds += dt;
+        if (_stableSamples < 30 || _stableSeconds < StableSecondsRequired) return;
+
+        _bias = new(0, _sumYaw / _stableSamples, _sumPitch / _stableSamples, _sumRoll / _stableSamples);
+        Calibrating = false;
+        CalibrationState = "Calibration complete.";
+    }
+
     public void Update(Sample sample, double dt, Settings settings)
     {
         if (!double.IsFinite(dt) || dt <= 0 || dt > 0.15 ||
@@ -111,31 +156,14 @@ public sealed class Pointer(IDesktop desktop)
             Math.Abs(sample.Yaw) > 2000 || Math.Abs(sample.Pitch) > 2000 || Math.Abs(sample.Roll) > 2000)
         {
             SuppressedReports++;
+            if (Calibrating) ClearCalibrationWindow();
             Reset();
             return;
         }
 
         if (Calibrating)
         {
-            if (_calibration == 1) _first = sample;
-            if (Math.Abs(sample.Yaw - _first.Yaw) > 3 || Math.Abs(sample.Pitch - _first.Pitch) > 3 ||
-                Math.Abs(sample.Roll - _first.Roll) > 3 || Math.Abs(sample.Yaw) > 20 ||
-                Math.Abs(sample.Pitch) > 20 || Math.Abs(sample.Roll) > 20)
-            {
-                _calibration = 0;
-                CalibrationState = "Movement detected. Set the remote down and try again.";
-                return;
-            }
-            _sumYaw += sample.Yaw;
-            _sumPitch += sample.Pitch;
-            _sumRoll += sample.Roll;
-            _calibrationSeconds += dt;
-            if (_calibration++ >= 30 && _calibrationSeconds >= 1)
-            {
-                _bias = new(0, _sumYaw / (_calibration-1), _sumPitch / (_calibration-1), _sumRoll / (_calibration-1));
-                _calibration = 0;
-                CalibrationState = "Calibration complete.";
-            }
+            CalibrateSample(sample, dt);
             return;
         }
 

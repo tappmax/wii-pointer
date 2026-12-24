@@ -103,14 +103,43 @@ internal static class WindowsHid
             {
                 await Receive();
                 if (report[0] != 0x22 || report[3] != bytes[0]) continue;
-                if (report[4] != 0) throw new IOException($"Remote declined command {bytes[0]:X2} ({report[4]:X2}).");
+                if (report[4] != 0) throw new IOException($"Remote declined MotionPlus write A6{bytes[3]:X2}{bytes[4]:X2} (error {report[4]:X2}).");
                 return;
             }
             throw new IOException($"No acknowledgement for command {bytes[0]:X2}.");
         }
 
-        await Configure(Protocol.Write(0xf0, 0x55));
-        await Configure(Protocol.Write(0xfe, 0x04));
+        async Task<bool> IsMotionPlusMapped()
+        {
+            byte[] read = new byte[22];
+            read[0] = 0x17;
+            read[1] = 0x04;
+            read[2] = 0xA4;
+            read[4] = 0xFA;
+            read[6] = 6;
+            await Send(read);
+            for (int i = 0; i < 50; i++)
+            {
+                await Receive();
+                if (report[0] != 0x21 || report[4] != 0 || report[5] != 0xFA) continue;
+                return (report[3] & 0x0F) == 0 && (report[3] >> 4) >= 5 &&
+                    report[8] == 0xA4 && report[10] == 0x04 && report[11] == 0x05;
+            }
+            return false;
+        }
+
+        try
+        {
+            await Configure(Protocol.Write(0xf0, 0x55));
+            await Configure(Protocol.Write(0xfe, 0x04));
+        }
+        catch (IOException initializationError)
+        {
+            bool mapped;
+            try { mapped = await IsMotionPlusMapped(); }
+            catch (IOException) { throw new IOException(initializationError.Message, initializationError); }
+            if (!mapped) throw;
+        }
         byte[] status = new byte[22]; status[0] = 0x15;
         await Send(status);
         byte[] mode = new byte[22]; mode[0] = 0x12; mode[1] = 0x04; mode[2] = 0x32;
@@ -125,6 +154,13 @@ internal static class WindowsHid
             if (report[0] == 0x20) battery = Math.Clamp(report[6] * 100 / 0xc8, 0, 100);
             if (Protocol.TrySample(report, out var sample))
             {
+                if (!streaming)
+                {
+                    byte[] led = new byte[22];
+                    led[0] = 0x11;
+                    led[1] = 0x10;
+                    await Send(led);
+                }
                 streaming = true;
                 lastGyro.Restart();
                 onSample(sample, battery);

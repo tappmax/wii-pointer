@@ -57,8 +57,14 @@ for (int i = 0; i < 110; i++) Report(Button.A, 3, 1);
 Check(!pointer.Calibrating && Math.Abs(pointer.Bias.Yaw-3) < 0.001, "stationary bias calibration");
 int before = fake.Events.Count;
 pointer.StartCalibration();
-Report(Button.A, 0); Report(Button.A, 10);
-Check(!pointer.Calibrating && fake.Events.Count == before, "moving calibration fails without input");
+for (int i = 0; i < 810; i++) Report(Button.A, i % 2 * 12);
+Check(!pointer.Calibrating && pointer.CalibrationState.StartsWith("Could not") &&
+    fake.Events.Count == before, "continuous movement times out without input");
+pointer.StartCalibration();
+for (int i = 0; i < 20; i++) Report(Button.A, i % 2 * 40);
+for (int i = 0; i < 110; i++) Report(Button.A, 35 + (i % 2 == 0 ? 2 : -2), -29);
+Check(!pointer.Calibrating && Math.Abs(pointer.Bias.Yaw - 35) < 0.1 &&
+    pointer.Bias.Pitch == -29 && fake.Events.Count == before, "calibration recovers after placement and accepts a stable offset");
 
 settings = new Settings { Mode = Activation.Toggle, Smoothing = 0, DeadZone = 0, Sensitivity = 10 };
 pointer.Disconnect();
@@ -78,7 +84,7 @@ Check(fake.X == toggled + 6, "elapsed time and sensitivity scale movement");
 
 var fixture = new byte[] { 0x32, 0x08, 0x0C, 20, 0, 20, 0x83, 0x82, 0x82 };
 Check(Protocol.TrySample(fixture, out var sample) && sample.Buttons == (Button.Up|Button.A|Button.B) &&
-    sample.Yaw == 1 && sample.Pitch == -1, "MotionPlus report fixture");
+    sample.Yaw == -1 && sample.Pitch == 1, "MotionPlus report fixture with corrected pointer directions");
 fixture[8] = 0x80;
 Check(!Protocol.TrySample(fixture, out _) && !Protocol.TrySample(new byte[] { 0x32 }, out _), "invalid report rejected");
 var command = Protocol.Write(0xfe, 4);
