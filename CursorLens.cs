@@ -84,9 +84,8 @@ internal sealed class CursorLens : IDisposable
         int sx = cursor.X - SourceSize / 2, sy = cursor.Y - SourceSize / 2;
         var area = Rectangle.Intersect(screen, new Rectangle(sx, sy, SourceSize, SourceSize));
         _graphics!.Clear(System.Drawing.Color.FromArgb(25, 25, 25));
-        if (!area.IsEmpty)
-            _graphics.CopyFromScreen(area.X, area.Y, area.X - sx, area.Y - sy,
-                area.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+        if (area.Width > 0 && area.Height > 0)
+            CaptureScreen(_graphics, area, sx, sy);
         DrawCursor(sx, sy);
         nint bitmap = _capture!.GetHbitmap();
         try { _image!.Source = Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); }
@@ -98,6 +97,27 @@ internal sealed class CursorLens : IDisposable
         y = Math.Clamp(y, screen.Top, Math.Max(screen.Top, screen.Bottom - Diameter));
         if (!SetWindowPos(_handle, -1, x, y, Diameter, Diameter, 0x0010))
             throw new Win32Exception("Windows could not position the magnifier.");
+    }
+
+    private static void CaptureScreen(Graphics graphics, Rectangle area, int sourceX, int sourceY)
+    {
+        // Graphics.CopyFromScreen rejects combined flags. BitBlt accepts CAPTUREBLT with SRCCOPY.
+        const uint operation = (uint)(CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+        nint screenDc = GetDC(0);
+        if (screenDc == 0)
+            throw new Win32Exception("Windows could not open the screen for magnification.");
+        try
+        {
+            nint targetDc = graphics.GetHdc();
+            try
+            {
+                if (!BitBlt(targetDc, area.X - sourceX, area.Y - sourceY, area.Width, area.Height,
+                    screenDc, area.X, area.Y, operation))
+                    throw new Win32Exception("Windows could not capture the screen for magnification.");
+            }
+            finally { graphics.ReleaseHdc(targetDc); }
+        }
+        finally { ReleaseDC(0, screenDc); }
     }
 
     private void DrawCursor(int sourceX, int sourceY)
@@ -138,6 +158,13 @@ internal sealed class CursorLens : IDisposable
     private static extern int SetWindowLong(nint window, int index, int flags);
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(nint target, int x, int y, int width, int height,
+        nint source, int sourceX, int sourceY, uint operation);
     [DllImport("gdi32.dll")]
     private static extern bool DeleteObject(nint handle);
     [StructLayout(LayoutKind.Sequential)]

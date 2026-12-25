@@ -50,18 +50,28 @@ internal sealed class Program : Application
     }
 
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
+        bool smokeMagnifier = args.Contains("--smoke-test-magnifier");
+        bool smoke = smokeMagnifier || args.Contains("--smoke-test");
         using var instance = new Mutex(true, @"Local\WiiPointer.Startup", out bool owner);
-        if (!owner) return;
+        if (!owner) return smokeMagnifier ? 1 : 0;
         var app = new Program { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        bool smoke = args.Contains("--smoke-test");
         app.Startup += (_, _) =>
         {
             app.Initialize(smoke || args.Contains("--background"), smoke);
-            if (smoke) app.Dispatcher.BeginInvoke(app.Quit);
+            if (smokeMagnifier)
+            {
+                app.ToggleLens();
+                var timer = new System.Windows.Threading.DispatcherTimer
+                    { Interval = TimeSpan.FromMilliseconds(250) };
+                timer.Tick += (_, _) => { timer.Stop(); app.Quit(); };
+                timer.Start();
+            }
+            else if (smoke) app.Dispatcher.BeginInvoke(app.Quit);
         };
-        app.Run();
+        int exitCode = app.Run();
+        return smokeMagnifier && app._lensError.Length != 0 ? 1 : exitCode;
     }
 
     private string SettingsPath => Path.Combine(_folder, "settings.json");
